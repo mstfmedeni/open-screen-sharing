@@ -263,9 +263,6 @@ struct SessionCommandView: View {
         case .keyboard:
             Button {
                 controller.toggleKeyboard()
-                if style == .barItem, controller.isToolbarVisible {
-                    controller.toggleToolbar()
-                }
             } label: {
                 Label(
                     controller.showsKeyboard ? "Hide Keyboard" : "Show Keyboard",

@@ -19,6 +19,7 @@ final class AppSettings {
         static let showsKeyboardForTextFields = "showsKeyboardForTextFields"
         static let pictureFillsScreen = "pictureFillsScreen"
         static let usesTabBar = "usesTabBar"
+        static let floatingToolbarAnchor = "floatingToolbarAnchor"
         static let computerLayout = "computerLayout"
         static let computerOrder = "computerOrder"
         static let seenTutorials = "seenTutorials"
@@ -65,6 +66,10 @@ final class AppSettings {
         didSet { store.set(usesTabBar, for: Key.usesTabBar) }
     }
 
+    var floatingToolbarAnchor: FloatingToolbarAnchor {
+        didSet { store.set(floatingToolbarAnchor, for: Key.floatingToolbarAnchor) }
+    }
+
     static var offersFullScreen: Bool {
         switch UIDevice.current.userInterfaceIdiom {
         case .phone:
@@ -104,6 +109,7 @@ final class AppSettings {
         macKeyboardLayout = store.value(MacKeyboardLayoutID.self, for: Key.macKeyboardLayout) ?? .preferred
         inputPanel = store.value(InputPanelPlacement.self, for: Key.inputPanel) ?? InputPanelPlacement()
         usesTabBar = store.value(Bool.self, for: Key.usesTabBar) ?? false
+        floatingToolbarAnchor = store.value(FloatingToolbarAnchor.self, for: Key.floatingToolbarAnchor) ?? FloatingToolbarAnchor()
         #endif
         computerLayout = store.value(ComputerLayout.self, for: Key.computerLayout) ?? .grid
         computerOrder = store.value([UUID].self, for: Key.computerOrder) ?? []
