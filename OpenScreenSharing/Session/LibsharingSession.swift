@@ -558,6 +558,9 @@ nonisolated private final class LibsharingHandler: NSObject, LibsharingSessionHa
                 delegate.sessionPhaseChanged(.failed(SessionFailure(started ? .connectionLost : .unreachable, message: text)))
             case LibsharingErrorSessionEnded:
                 delegate.sessionPhaseChanged(.failed(SessionFailure(.closedByServer, message: text)))
+            case LibsharingErrorSessionExpired:
+                delegate.sessionPhaseChanged(
+                    .failed(SessionFailure(.connectionLost, retryAfter: TimeInterval(LibsharingSessionExpiredRetryDelaySeconds))))
             case LibsharingErrorUnsupportedServer:
                 delegate.sessionPhaseChanged(.failed(SessionFailure(.unsupported, message: text)))
             case LibsharingErrorCertificateChanged:
