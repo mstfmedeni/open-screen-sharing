@@ -49,6 +49,20 @@ nonisolated struct VirtualDisplayMode: Hashable, Sendable {
             height: Int((points.height * grow + 0.001).rounded(.down)),
             density: density
         )
+        // Past what the Mac's HEVC encoder takes, the stream freezes (upstream d007a52): shrink until
+        // it fits, checked for the stricter four-band split so either split works.
+        while !fitsHEVCEncoder(bands: 4), width > Int(Self.minimumLongSide), height > Int(Self.minimumShortSide) {
+            width = width * 98 / 100
+            height = height * 98 / 100
+        }
+    }
+
+    /// Upstream's encoder limit (d007a52): each band, rounded up to 16-pixel blocks, must stay
+    /// within the HEVC level's picture size.
+    func fitsHEVCEncoder(bands: Int) -> Bool {
+        let alignedWidth = (pixelWidth + 15) & ~15
+        let alignedHeight = (pixelHeight / bands + 15) & ~15
+        return alignedWidth * alignedHeight <= (bands == 1 ? 35_651_584 : 8_912_896)
     }
 
     static func largestSide(onScreen screen: CGSize, screenScale: CGFloat) -> Int {
