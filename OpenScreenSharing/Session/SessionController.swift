@@ -138,6 +138,9 @@ final class SessionController: Identifiable {
     private(set) var displaySelection: DisplaySelection = .display(1)
     private(set) var capabilities: SessionCapabilities = []
     private(set) var usesHighPerformance: Bool
+    /// High Performance is off for this connection only: it goes through the host app's relay, which can't carry
+    /// the UDP media (see `ConnectionRelay`). The saved computer keeps it.
+    private var highPerformanceHeldForRelay = false
     private(set) var quality: SessionQuality = .adaptive
     private var networkConfiguration = NetworkConfiguration()
     private(set) var clipboardSharing = true
@@ -514,7 +517,7 @@ final class SessionController: Identifiable {
                     username: credentials.account?.username ?? "",
                     password: passwordUpdate,
                     remoteProtocol: route.remoteProtocol,
-                    usesHighPerformance: usesHighPerformance,
+                    usesHighPerformance: usesHighPerformance || highPerformanceHeldForRelay,
                     memory: memory,
                     device: device
                 ))
@@ -562,6 +565,14 @@ final class SessionController: Identifiable {
     private func connect(with credentials: SessionCredentials) {
         self.credentials = credentials
         guard resolvesHost(then: { [weak self] in self?.connect(with: credentials) }) else { return }
+        let transport = ScreenSharingRelay.transport(for: route.address)
+        if transport.relayed, usesHighPerformance {
+            usesHighPerformance = false
+            highPerformanceHeldForRelay = true
+        } else if !transport.relayed, highPerformanceHeldForRelay {
+            usesHighPerformance = true
+            highPerformanceHeldForRelay = false
+        }
         var keepsAlive = false
         var disablesUDP = false
         if let computerID, let computer = store.computer(computerID) {
@@ -576,7 +587,7 @@ final class SessionController: Identifiable {
         pipeline.setExpectsVideo(usesHighPerformance)
         pipeline.setSchedulesPresentation(networkConfiguration.schedulesPresentation)
         let configuration = SessionConfiguration(
-            address: route.address,
+            address: transport.address,
             remoteProtocol: route.remoteProtocol,
             platform: route.knownPlatform,
             trustedFingerprint: trustedFingerprint,

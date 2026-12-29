@@ -33,18 +33,22 @@ nonisolated enum ServerProber {
             await Task.detached(priority: .userInitiated) { () -> Result<ProbedServer, SessionFailure> in
                 LibsharingLog.installed
                 request.value.checkOwnScreen = checksOwnScreen
+                // Through the host app's relay when it has one for this address (the result keeps the real one).
+                let target = port ?? remoteProtocol?.defaultPort
+                let relayed = target.flatMap { ScreenSharingRelay.current?.relayedAddress(host: host, port: $0) }
+                let dialHost = relayed?.host ?? host
                 let probe: LibsharingServerProbe =
                     switch remoteProtocol {
-                    case .vnc: request.value.probeServer(host, port: Int32(port ?? RemoteProtocol.vnc.defaultPort))!
-                    case .rdp: request.value.probeRDPServer(host, port: Int32(port ?? RemoteProtocol.rdp.defaultPort))!
-                    case nil: request.value.probeProtocol(host, port: Int32(port ?? 0))!
+                    case .vnc: request.value.probeServer(dialHost, port: Int32(relayed?.port ?? port ?? RemoteProtocol.vnc.defaultPort))!
+                    case .rdp: request.value.probeRDPServer(dialHost, port: Int32(relayed?.port ?? port ?? RemoteProtocol.rdp.defaultPort))!
+                    case nil: request.value.probeProtocol(dialHost, port: Int32(relayed?.port ?? port ?? 0))!
                     }
                 guard probe.errorCode == LibsharingErrorNone else {
                     return .failure(failure(code: probe.errorCode, message: probe.errorMessage, fingerprint: probe.fingerprint))
                 }
                 return .success(
                     ProbedServer(
-                        address: ComputerAddress(host: host, port: Int(probe.port)),
+                        address: ComputerAddress(host: host, port: relayed == nil ? Int(probe.port) : target ?? Int(probe.port)),
                         remoteProtocol: probe.protocol == LibsharingProtocolRDP ? .rdp : .vnc,
                         authentication: ServerAuthentication(
                             account: probe.supportsAccount,
@@ -69,8 +73,9 @@ nonisolated enum ServerProber {
                 LibsharingLog.installed
                 let options = LibsharingNewSessionOptions()!
                 options.protocol = server.remoteProtocol == .rdp ? LibsharingProtocolRDP : LibsharingProtocolRFB
-                options.host = server.address.host
-                options.port = Int32(server.address.port)
+                let transport = ScreenSharingRelay.transport(for: server.address).address
+                options.host = transport.host
+                options.port = Int32(transport.port)
                 options.trustedFingerprint = server.fingerprint
                 options.allowUnverifiedLogin = allowsUnverifiedLogin
                 credentials.apply(to: options, observes: false)

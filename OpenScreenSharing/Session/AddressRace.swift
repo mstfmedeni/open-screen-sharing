@@ -46,6 +46,9 @@ nonisolated enum AddressRace {
     }
 
     private static func answers(_ host: String, port: NWEndpoint.Port) async -> Bool {
+        if let relayed = await ScreenSharingRelay.current?.answers(host: host, port: Int(port.rawValue), timeout: timeout) {
+            return relayed
+        }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
