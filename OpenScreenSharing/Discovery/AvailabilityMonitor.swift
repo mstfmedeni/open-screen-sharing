@@ -195,6 +195,9 @@ nonisolated enum AvailabilityProbe {
             self.remoteProtocol = remoteProtocol
             let tcp = NWProtocolTCP.Options()
             tcp.connectionTimeout = AvailabilityProbe.connectionTimeout
+            // Through the host app's relay when it has one: it answers with the server's banner, or closes when the
+            // computer can't be reached.
+            let address = ScreenSharingRelay.transport(for: address).address
             connection = NWConnection(
                 host: NWEndpoint.Host(address.host),
                 port: NWEndpoint.Port(integerLiteral: UInt16(clamping: address.port)),
