@@ -1,4 +1,5 @@
 #if os(iOS)
+import AudioToolbox
 import Perception
 import SwiftUI
 import UIKit
@@ -164,11 +165,14 @@ private extension MacKeyboardKey.Label {
     }
 }
 
+/// A key press is felt and heard: a light haptic (iPhone) and the system keyboard click, which
+/// iPads (no Taptic Engine) would otherwise lack. The click follows the silent switch / mode.
 private enum KeyFeedback {
     @MainActor static let generator = UIImpactFeedbackGenerator(style: .light)
 
     @MainActor static func tap() {
         generator.impactOccurred(intensity: 0.6)
+        AudioServicesPlaySystemSound(1104)
     }
 }
 
@@ -204,6 +208,8 @@ private struct KeyCap<Face: View>: View {
                     Circle().fill(Color.green).frame(width: 4, height: 4).padding(4)
                 }
             }
+            .scaleEffect(isDown ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.08), value: isDown)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
