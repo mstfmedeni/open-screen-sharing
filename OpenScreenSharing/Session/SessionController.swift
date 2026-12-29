@@ -2,6 +2,7 @@ import Atomics
 import CoreGraphics
 import Foundation
 import ImageIO
+import Network
 import Perception
 import SwiftUI
 #if os(iOS)
@@ -297,6 +298,10 @@ final class SessionController: Identifiable {
     @PerceptionIgnored private var microphone: MicrophoneSender?
     @PerceptionIgnored private var reconnectAttempts = 0
     @PerceptionIgnored private var reconnectTask: Task<Void, Never>?
+    /// Watches the phone's network: a broken session reconnects as soon as a network is back,
+    /// and a live one moves over when the phone changes networks (Wi-Fi ↔ cellular, a VPN).
+    @PerceptionIgnored private var pathMonitor: NWPathMonitor?
+    @PerceptionIgnored private var lastPath: (satisfied: Bool, interfaces: [String])?
     @PerceptionIgnored private var chosenDisplay: DisplaySelection?
     @PerceptionIgnored private var restoresDisplay = false
     @PerceptionIgnored private var assistCursorShown = false
@@ -360,6 +365,7 @@ final class SessionController: Identifiable {
 
     func start() {
         guard session == nil, probeTask == nil else { return }
+        startPathMonitor()
         #if os(iOS)
         keepAlive.isWanted = { [weak self] in
             guard let self else { return false }
@@ -624,6 +630,7 @@ final class SessionController: Identifiable {
     }
 
     func abort() {
+        stopPathMonitor()
         #if os(iOS)
         keepAlive.stop()
         #endif
@@ -635,6 +642,7 @@ final class SessionController: Identifiable {
     }
 
     func close() {
+        stopPathMonitor()
         releaseAllKeys()
         session?.stop()
         session = nil
@@ -829,7 +837,52 @@ final class SessionController: Identifiable {
     }
 
 
+    /// In the background a few tries; in front it keeps trying (8 s apart) for about 5 minutes,
+    /// long enough for a network switch, a Mac waking up or a tunnel coming back.
     private static let reconnectLimit = 6
+    private static let foregroundReconnectLimit = 40
+    private var currentReconnectLimit: Int { sceneInBackground ? Self.reconnectLimit : Self.foregroundReconnectLimit }
+
+    private func startPathMonitor() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let interfaces = path.availableInterfaces.map { "\($0.type)-\($0.name)" }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.networkChanged(satisfied: satisfied, interfaces: interfaces) }
+            }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        pathMonitor = monitor
+    }
+
+    private func stopPathMonitor() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        lastPath = nil
+    }
+
+    private func networkChanged(satisfied: Bool, interfaces: [String]) {
+        let previous = lastPath
+        lastPath = (satisfied, interfaces)
+        guard let previous, satisfied, hasConnected, credentials != nil, !sceneInBackground, !isClosing else { return }
+        let cameBack = !previous.satisfied
+        let primaryChanged = previous.interfaces.first != interfaces.first
+        guard cameBack || primaryChanged else { return }
+        switch phase {
+        case .reconnecting:
+            reconnectNow()
+        case .failed(let failure) where failure.kind == .connectionLost || failure.kind == .unreachable || failure.kind == .hostNotFound:
+            reconnectNow()
+        case .connected where primaryChanged:
+            // The old connection was bound to the network that went away: it would only notice
+            // after a long TCP timeout, frozen meanwhile.
+            reconnectNow()
+        default:
+            break
+        }
+    }
 
     fileprivate func handle(phase newPhase: SessionPhase) {
         var newPhase = newPhase
@@ -839,7 +892,7 @@ final class SessionController: Identifiable {
         if case .failed(let failure) = newPhase {
             let unreachable = failure.kind == .unreachable || failure.kind == .hostNotFound
             let retryable = failure.kind == .connectionLost || (reconnecting && unreachable)
-            if retryable, hasConnected, reconnectAttempts < Self.reconnectLimit, let credentials {
+            if retryable, hasConnected, reconnectAttempts < currentReconnectLimit, let credentials {
                 reconnectAttempts += 1
                 let attempt = reconnectAttempts
                 releaseAllKeys()
